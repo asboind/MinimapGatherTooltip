@@ -155,16 +155,51 @@ local function EnsureFrame()
     return frame
 end
 
+local previewing = false
+local previewUntil = 0
+
+local ANCHORS = {
+    left = { point = "RIGHT", relative = "LEFT", gapX = -12, gapY = 0 },
+    right = { point = "LEFT", relative = "RIGHT", gapX = 12, gapY = 0 },
+    top = { point = "BOTTOM", relative = "TOP", gapX = 0, gapY = 12 },
+    bottom = { point = "TOP", relative = "BOTTOM", gapX = 0, gapY = -12 },
+}
+
+local function Offset()
+    local db = MinimapGatherTooltipDB
+    local x = db and tonumber(db.offsetX) or 0
+    local y = db and tonumber(db.offsetY) or 0
+    return x, y
+end
+
+local function PanelScale()
+    local db = MinimapGatherTooltipDB
+    local scale = db and tonumber(db.scale) or 1
+    if scale < 0.5 then
+        scale = 0.5
+    elseif scale > 2 then
+        scale = 2
+    end
+    return scale
+end
+
 local function PlaceFrame(frame)
     frame:ClearAllPoints()
+    frame:SetScale(PanelScale())
+    local x, y = Offset()
+    local anchor = ANCHORS[(MinimapGatherTooltipDB and MinimapGatherTooltipDB.anchor)] or ANCHORS.left
     if Minimap then
-        frame:SetPoint("RIGHT", Minimap, "LEFT", -12, 0)
+        frame:SetPoint(anchor.point, Minimap, anchor.relative, anchor.gapX + x, anchor.gapY + y)
     else
-        frame:SetPoint("TOP", UIParent, "TOP", 0, -160)
+        frame:SetPoint("TOP", UIParent, "TOP", x, -160 + y)
     end
 end
 
 local function HideFrame()
+    if previewing and ((SettingsPanel and SettingsPanel:IsShown()) or GetTime() < previewUntil) then
+        return
+    end
+    previewing = false
     shownID = nil
     if priceFrame then
         priceFrame:Hide()
@@ -231,12 +266,20 @@ local function FillFrame(itemID)
     end
     name = PlainString(name) or ("Item " .. itemID)
     frame.title:SetText(name)
-    local vendor = CoinString(sellPrice)
+    local vendorCopper = PlainNumber(sellPrice)
+    local vendor = CoinString(vendorCopper)
     frame.vendor:SetText(vendor and ("Vendor  " .. vendor) or "Vendor  —")
-    local auction = CoinString(AuctionCopper(itemID))
-    frame.auction:SetText(auction and ("|cff00ccffAuction|r  " .. auction) or "|cff00ccffAuction|r  —")
+    local auctionCopper = AuctionCopper(itemID)
+    local auction = CoinString(auctionCopper)
+    local auctionColor = "ff9d9d9d"
+    if auctionCopper and vendorCopper and auctionCopper > vendorCopper then
+        auctionColor = "ff00ff00"
+    end
+    local auctionText = auction and auction:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or "—"
+    frame.auction:SetText("|c" .. auctionColor .. "Auction  " .. auctionText .. "|r")
     FitFrame(frame)
     PlaceFrame(frame)
+    previewing = false
     frame:Show()
     -- Coin icons finish loading a frame later and widen the auction line.
     frame:SetScript("OnUpdate", function(self)
@@ -524,6 +567,98 @@ ticker:SetScript("OnUpdate", function(_, dt)
     end
     elapsed = 0
     pcall(Poll)
+end)
+
+local settingsCategory
+
+local function ShowPositionPreview()
+    local frame = EnsureFrame()
+    previewing = true
+    previewUntil = GetTime() + 1
+    frame.title:SetText("MinimapGatherTooltip")
+    frame.vendor:SetText("Choose a side, then move and scale this panel")
+    frame.auction:SetText("")
+    FitFrame(frame)
+    PlaceFrame(frame)
+    frame:Show()
+    shownID = nil
+end
+
+local function OnOffsetChanged()
+    if priceFrame and priceFrame:IsShown() and not previewing then
+        PlaceFrame(priceFrame)
+        return
+    end
+    ShowPositionPreview()
+end
+
+local function RegisterSettings()
+    if not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterAddOnSetting) then
+        return
+    end
+    MinimapGatherTooltipDB = MinimapGatherTooltipDB or {}
+    local category = Settings.RegisterVerticalLayoutCategory("MinimapGatherTooltip")
+    settingsCategory = category
+
+    local function Slider(variable, key, label, tooltip, minValue, maxValue, step, default, formatter)
+        local setting = Settings.RegisterAddOnSetting(category, variable, key, MinimapGatherTooltipDB, Settings.VarType.Number, label, default)
+        local options = Settings.CreateSliderOptions(minValue, maxValue, step)
+        if options.SetLabelFormatter and MinimalSliderWithSteppersMixin then
+            options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, formatter)
+        end
+        Settings.CreateSlider(category, setting, options, tooltip)
+        Settings.SetOnValueChangedCallback(variable, function()
+            OnOffsetChanged()
+        end)
+    end
+
+    local anchorSetting = Settings.RegisterAddOnSetting(category, "MGT_Anchor", "anchor", MinimapGatherTooltipDB, Settings.VarType.String, "Anchor", "left")
+    local function AnchorOptions()
+        local container = Settings.CreateControlTextContainer()
+        container:Add("left", "Left", "Attach to the left side of the minimap.")
+        container:Add("right", "Right", "Attach to the right side of the minimap.")
+        container:Add("top", "Top", "Attach above the minimap.")
+        container:Add("bottom", "Bottom", "Attach below the minimap.")
+        return container:GetData()
+    end
+    Settings.CreateDropdown(category, anchorSetting, AnchorOptions, "Which side of the minimap the panel uses. Offsets move it from that side.")
+    Settings.SetOnValueChangedCallback("MGT_Anchor", function()
+        OnOffsetChanged()
+    end)
+
+    Slider("MGT_OffsetX", "offsetX", "Horizontal offset", "Extra pixels from the chosen side. Positive moves the panel right.", -400, 400, 1, 0)
+    Slider("MGT_OffsetY", "offsetY", "Vertical offset", "Extra pixels from the chosen side. Positive moves the panel up.", -400, 400, 1, 0)
+    Slider("MGT_Scale", "scale", "Scale", "Size of the panel. 1 is the normal size.", 0.5, 2, 0.05, 1, function(value)
+        return string.format("%.2f", value)
+    end)
+    Settings.RegisterAddOnCategory(category)
+end
+
+local function OpenSettings()
+    if InCombatLockdown and InCombatLockdown() then
+        print("|cff33ff99MinimapGatherTooltip|r Options cannot be opened in combat.")
+        return
+    end
+    if settingsCategory and Settings and Settings.OpenToCategory then
+        Settings.OpenToCategory(settingsCategory:GetID())
+        ShowPositionPreview()
+    end
+end
+
+SLASH_MINIMAPGATHERTOOLTIP1 = "/mgt"
+SLASH_MINIMAPGATHERTOOLTIP2 = "/minimapgathertooltip"
+SlashCmdList.MINIMAPGATHERTOOLTIP = function()
+    OpenSettings()
+end
+
+local settingsLoader = CreateFrame("Frame")
+settingsLoader:RegisterEvent("ADDON_LOADED")
+settingsLoader:SetScript("OnEvent", function(_, _, addonName)
+    if addonName ~= "MinimapGatherTooltip" then
+        return
+    end
+    settingsLoader:UnregisterEvent("ADDON_LOADED")
+    RegisterSettings()
 end)
 
 local events = CreateFrame("Frame")

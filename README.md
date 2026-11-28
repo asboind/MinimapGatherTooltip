@@ -8,9 +8,10 @@ A **WoW Forever** addon (Interface `16001`) that shows vendor sell price and Auc
 
 ## What you get in-game
 
-- A compact panel to the left of the minimap (it does not replace the default game tooltip).
-- Item name, NPC vendor price, and Auctionator **Auction** line.
+- A compact panel beside the minimap (it does not replace the default game tooltip). The default spot is just left of the minimap.
+- Item name, NPC vendor price, and Auctionator **Auction** line. The auction line is green when the auction price is higher than the vendor price, and gray when it is equal or lower.
 - Works only while **Find Herbs** or **Find Minerals** tracking is active, and only for the matching node type.
+- Position, anchor side, and scale are saved. Open them with `/mgt` or **Esc → Options → AddOns → MinimapGatherTooltip**.
 
 ## Requirements
 
@@ -57,4 +58,4 @@ The coordinate data in `Spawns.lua` is not original content; rights to the upstr
 
 ## Version
 
-See `MinimapGatherTooltip/MinimapGatherTooltip.toc` (currently **1.1.0**).
+See `MinimapGatherTooltip/MinimapGatherTooltip.toc` (currently **1.2.0**).

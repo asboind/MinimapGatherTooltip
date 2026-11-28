@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: MinimapGatherTooltip
 ## Notes: Vendor and auction prices for gathering icons on the minimap. Requires Auctionator. Uses GatherMate2_Data when installed. Follows Find Herbs and Find Minerals.
-## Version: 1.1.0
+## Version: 1.2.0
 ## Author: MinimapGatherTooltip
 ## OptionalDeps: GatherMate2_Data, GatherMate2
 ## SavedVariables: MinimapGatherTooltipDB
